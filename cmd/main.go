@@ -38,6 +38,7 @@ func main() {
 		fmt.Println("------------------------")
 	}
 
+	// basic func
 	basicHasher := hash.NewBasicHasher(hashFunc)
 
 	for _, id := range []string{"A", "B", "C", "D"} {
@@ -45,12 +46,30 @@ func main() {
 	}
 
 	experimentFunc("Basic Hash", basicHasher)
+
+	// consistant has without virtual nodes
+	consistantHasher := hash.NewBasicConsistantHasher(1024, hashFunc)
+
+	for _, id := range []string{"A", "B", "C", "D"} {
+		consistantHasher.AddNode(fmt.Sprintf("Node-%s", id))
+	}
+
+	experimentFunc("Consistant hash without virtual nodes", consistantHasher)
+
+	// consistant has without virtual nodes through single array
+	consistantHasherNodeImpl := hash.NewBasicConsistantNodeImplHasher(1024, hashFunc)
+
+	for _, id := range []string{"A", "B", "C", "D"} {
+		consistantHasherNodeImpl.AddNode(fmt.Sprintf("Node-%s", id))
+	}
+
+	experimentFunc("Consistant hash without virtual nodes, through nodes implementation", consistantHasherNodeImpl)
 }
 
 func runDistributionExperiment(hasher hash.Hasher) map[string]string {
 	assigments := make(map[string]string)
 
-	for i := 0; i < keysCount; i++ {
+	for i := range keysCount {
 		key := fmt.Sprintf("user-%d", i)
 
 		node, err := hasher.FindNodeFor(key)
