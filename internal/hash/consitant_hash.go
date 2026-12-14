@@ -191,3 +191,101 @@ func (b *BasicConsistantNodeImplHasher) FindNodeFor(key string) (string, error) 
 
 	return b.nodes[idx].name, nil
 }
+
+// constistant has with virual nodesNode
+type ConsistantVirtualNodesHasher struct {
+	// map for position of nodes on the circle and their names
+	nodes []Node
+	// base for mod
+	ringSize uint64
+
+	// how much positions on the ring each server gets
+	virtualNodesCount int
+
+	hashFunc func(key string) uint64
+}
+
+func NewConsistantVirtualNodesHasher(ringSize uint64, virtualNodesCount int, hashFunc func(key string) uint64) *ConsistantVirtualNodesHasher {
+	nodes := make([]Node, 0)
+	return &ConsistantVirtualNodesHasher{
+		nodes:             nodes,
+		virtualNodesCount: virtualNodesCount,
+		ringSize:          ringSize,
+		hashFunc:          hashFunc,
+	}
+}
+
+func (b *ConsistantVirtualNodesHasher) AddNode(node string) {
+	for replicaIdx := range b.virtualNodesCount {
+		// append number suffix to server name to get different hash
+		position := b.hashFunc(fmt.Sprintf("%s#%d", node, replicaIdx)) % b.ringSize
+		newNode := Node{
+			position: position,
+			name:     node,
+		}
+
+		insertIdx, found := slices.BinarySearchFunc(b.nodes, newNode, func(i, y Node) int {
+			// we don't really need to substract, just to know which is bigger
+			// using compare because position is uint
+			return cmp.Compare(i.position, y.position)
+		})
+
+		// don't insert anything on collision
+		if found {
+			continue
+		}
+
+		b.nodes = slices.Insert(b.nodes, insertIdx, newNode)
+	}
+}
+
+func (b *ConsistantVirtualNodesHasher) RemoveNode(node string) error {
+	size := len(b.nodes)
+	for replicaIdx := range b.virtualNodesCount {
+		position := b.hashFunc(fmt.Sprintf("%s#%d", node, replicaIdx)) % b.ringSize
+
+		idx, found := slices.BinarySearchFunc(b.nodes, position, func(i Node, y uint64) int {
+			// we don't really need to substract, just to know which is bigger
+			// using compare because position is uint
+			return cmp.Compare(i.position, y)
+		})
+
+		if !found {
+			continue
+		}
+
+		if b.nodes[idx].name != node {
+			continue
+		}
+
+		b.nodes = append(b.nodes[:idx], b.nodes[idx+1:]...)
+	}
+
+	if size == len(b.nodes) {
+		return fmt.Errorf("no node found with given id")
+	}
+	return nil
+}
+
+func (b *ConsistantVirtualNodesHasher) FindNodeFor(key string) (string, error) {
+	if len(b.nodes) == 0 {
+		return "", fmt.Errorf("no nodes on the ring")
+	}
+	position := b.hashFunc(key) % b.ringSize
+
+	// binary search returns the index where the key's position would be inserted
+	// this is an index of server that would server, since the slice is always sorted
+	idx, _ := slices.BinarySearchFunc(b.nodes, position, func(i Node, y uint64) int {
+		// We don't really need to subtract, just to know which position is bigger
+		// or if they are equal. using cmp.Compare to avoid uint64 underflow.
+		return cmp.Compare(i.position, y)
+	})
+
+	// in case binary search returned last idx -
+	//  reached the end of the ring and need to start from the beginning
+	if idx == len(b.nodes) {
+		return b.nodes[0].name, nil
+	}
+
+	return b.nodes[idx].name, nil
+}
